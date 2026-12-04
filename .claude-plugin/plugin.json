@@ -1,7 +1,7 @@
 {
   "name": "env0",
   "description": "Agent skills for env0 and CloudQuery: self-hosted CloudQuery CLI syncs and the infrastructure workflows around them.",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "author": {
     "name": "env0",
     "url": "https://www.env0.com"

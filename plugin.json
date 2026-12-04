@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "env0",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Agent skills for env0 and CloudQuery: self-hosted CloudQuery CLI syncs and the infrastructure workflows around them.",
   "author": {
     "name": "env0",
