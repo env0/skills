@@ -1,0 +1,7 @@
+kind: destination
+spec:
+  name: postgresql
+  path: cloudquery/postgresql
+  version: "v8.19.0"
+  spec:
+    connection_string: ${CQ_TEST_PG_DSN}

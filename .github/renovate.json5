@@ -1,0 +1,58 @@
+// https://docs.renovatebot.com/configuration-options/
+{
+  extends: ["config:recommended", ":automergeMinor", "helpers:pinGitHubActionDigests"],
+  minimumReleaseAge: "3 days",
+  timezone: "Asia/Jerusalem",
+  schedule: ["before 6am on sunday"],
+  rebaseWhen: "conflicted",
+  prCreation: "immediate",
+  rangeStrategy: "pin",
+  semanticCommits: "disabled",
+  commitMessagePrefix: "chore(deps): ",
+  prHourlyLimit: 5,
+  prConcurrentLimit: 200,
+  // Renovate turns on GitHub auto-merge, and GitHub merges the PR once it is approved and its
+  // required checks pass. The main ruleset requires one approving review, so nothing merges unattended.
+  automergeType: "pr",
+  platformAutomerge: true,
+  automergeSchedule: ["at any time"],
+  labels: ["renovate 🎨"],
+  vulnerabilityAlerts: {
+    schedule: ["at any time"],
+    minimumReleaseAge: null,
+    groupName: null,
+    labels: ["renovate 🎨", "security"],
+  },
+  osvVulnerabilityAlerts: true,
+  terraform: {
+    enabled: false,
+  },
+  "pre-commit": {
+    enabled: true,
+  },
+  packageRules: [
+    {
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+    },
+    {
+      // :automergeMinor covers minor and patch only. A digest in a group turns automerge off for the
+      // whole branch, so without this the GitHub Actions batch waits for a person.
+      // Rules below that set automerge: false still win.
+      matchUpdateTypes: ["digest"],
+      automerge: true,
+    },
+    {
+      // A digest on an action is its tag moved to another commit, the way the tj-actions/changed-files
+      // compromise spread, and minimumReleaseAge may not hold it: a person checks it.
+      matchManagers: ["github-actions"],
+      matchDepTypes: ["action"],
+      matchUpdateTypes: ["digest"],
+      automerge: false,
+    },
+    {
+      matchManagers: ["pre-commit"],
+      groupName: "pre-commit hooks",
+    },
+  ],
+}

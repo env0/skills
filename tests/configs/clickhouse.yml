@@ -1,0 +1,7 @@
+kind: destination
+spec:
+  name: clickhouse
+  path: cloudquery/clickhouse
+  version: "v8.4.0"
+  spec:
+    connection_string: ${CQ_TEST_CH_DSN}

@@ -1,0 +1,7 @@
+kind: destination
+spec:
+  name: sqlite
+  path: cloudquery/sqlite
+  version: "v2.15.1"
+  spec:
+    connection_string: ${CQ_TEST_WORKDIR}/sqlite.db

@@ -1,0 +1,37 @@
+kind: source
+spec:
+  name: aws
+  path: cloudquery/aws
+  version: "v36.0.1"
+  tables:
+    - aws_s3_buckets
+    - aws_iam_users
+  destinations: ["${CQ_TEST_DESTINATION}"]
+  spec:
+    regions:
+      - us-east-1
+---
+kind: source
+spec:
+  name: gcp
+  path: cloudquery/gcp
+  version: "v24.5.1"
+  tables:
+    - gcp_storage_buckets
+    - gcp_iam_service_accounts
+  destinations: ["${CQ_TEST_DESTINATION}"]
+  spec:
+    project_ids:
+      - ${GCP_PROJECT_ID}
+---
+kind: source
+spec:
+  name: azure
+  path: cloudquery/azure
+  version: "v23.6.2"
+  tables:
+    - azure_resources_resource_groups
+  destinations: ["${CQ_TEST_DESTINATION}"]
+  spec:
+    subscriptions:
+      - ${AZURE_SUBSCRIPTION_ID}

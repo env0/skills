@@ -1,0 +1,16 @@
+repos:
+  - repo: local
+    hooks:
+      - id: validate-skills
+        name: validate skills and eval suites
+        entry: python3 scripts/validate.py
+        language: system
+        pass_filenames: false
+        files: ^(skills|evals)/
+
+      - id: skill-evals
+        name: run evals for affected skills
+        entry: scripts/run-affected-evals.sh
+        language: system
+        files: ^(skills|evals)/.+/
+        require_serial: true

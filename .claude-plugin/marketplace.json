@@ -1,0 +1,20 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "env0",
+  "description": "Agent skills for env0 and CloudQuery.",
+  "owner": {
+    "name": "env0",
+    "url": "https://www.env0.com"
+  },
+  "plugins": [
+    {
+      "name": "env0",
+      "source": "./",
+      "description": "Agent skills for env0 and CloudQuery: self-hosted CloudQuery CLI syncs and the infrastructure workflows around them.",
+      "homepage": "https://www.env0.com",
+      "repository": "https://github.com/env0/skills",
+      "license": "Apache-2.0",
+      "keywords": ["env0", "cloudquery", "cloud-inventory", "terraform", "opentofu"]
+    }
+  ]
+}
