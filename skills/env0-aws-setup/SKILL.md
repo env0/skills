@@ -22,7 +22,7 @@ The user wants env zero to **deploy to** their AWS accounts and **monitor** them
   2. turning on StackSets trusted access in AWS Organizations (only if it is off)
   3. approving the setup environment's plan
   4. assigning deploy credentials to env zero projects
-- **Run only commands you can explain.** The env zero API returns an AWS CLI command (`cfnCommand`). Before running it, check that it is a single `aws cloudformation create-stack` and that its template URL is on an env zero or `amazonaws.com` host. If it is anything else, stop and show it to the user.
+- **Run only commands you can explain.** The env zero API returns an AWS CLI command (`cfnCommand`). Before running it, check that it is a single `aws cloudformation create-stack` with `--region us-east-1`, and that its template URL is on an env zero or `amazonaws.com` host. If it is anything else, stop and show it to the user.
 - **Keep secrets out of the conversation.** Never ask the user to paste a password, AWS key or env zero API secret into chat. They sign in through the browser (`aws sso login`, `env0 login`) or export environment variables themselves.
 - **Use the `env0` CLI for every env zero API call.** Use `env0 api <path>`, which uses the signed-in session, and do not use curl with keys. `env0 api` prints the raw response body. Send bodies with `--input -` (stdin), which makes it a POST unless you pass `-X`.
 - **Never guess an ID.** Every ID comes from an earlier response.
@@ -37,7 +37,7 @@ Check each one. Install what is missing only after the user agrees.
 
 | Need | Check | Fix |
 |---|---|---|
-| `env0` CLI ≥ 2.7 | `env0 version` | `brew install env0/tap/env0`, or `npm install -g @env0/cli` |
+| `env0` CLI ≥ 2.7 | `env0 version` | `brew install env0/tap/env0`, or `npm install -g @env0/cli@2` (the unversioned package is the legacy 1.x CLI, which lacks `api`, `status` and `login`). Run `env0 version` again afterwards. |
 | AWS CLI v2 | `aws --version` | `brew install awscli`, or the AWS installer |
 | `jq` | `jq --version` | `brew install jq` |
 
@@ -71,7 +71,7 @@ aws organizations describe-organization --query 'Organization.{id:Id,mgmt:Master
   - The discovery role has to live in the management account.
   - They need a profile there with permission to create IAM roles, CloudFormation stacks and StackSets. `AdministratorAccess` works.
 - If `describe-organization` fails with `AWSOrganizationsNotInUseException`, the account is not in an Organization. Use **Appendix A: single account** instead.
-- Set a region for the stack: `export AWS_REGION=${AWS_REGION:-us-east-1}`. Confirm it with the user.
+- The discovery role stack always goes to `us-east-1`. IAM is global, and CUR 2.0 exports exist only in `us-east-1`, so the `cfnCommand` env zero returns has `--region us-east-1` built in. Do not offer a region choice. Pass `--region us-east-1` to every `aws cloudformation` command on that stack, whatever `AWS_REGION` is set to.
 
 ## Step 3: Check what already exists
 
@@ -87,7 +87,7 @@ env0 api "/credentials?organizationId=$ORG" | jq '[.[] | select(.type|test("AWS"
 
 Ask the user these questions in one message, with the defaults pre-filled, and wait for their answers:
 
-1. **Deploy sign-in:** use `oidc`, the default and recommended option (no long-lived trust, roles trust env zero's OIDC tokens). Use `assume_role` only if they run a self-hosted agent; then you also need the agent's IAM role ARN.
+1. **Deploy sign-in:** use `oidc`, the default and recommended option (no long-lived trust, roles trust env zero's OIDC tokens). Use `assume_role` only if they run a self-hosted agent; then you also need the agent's IAM role ARN. This choice applies only to the deploy roles in step 7. The discovery role always uses `oidc`, because env zero has to sign in to it itself to read the Organization, and it cannot sign in as a self-hosted agent.
 2. **Cost data:** should the setup include a CUR 2.0 export for cost? The default is yes. It creates an S3 bucket and a data export in the management account.
 3. **Cloud Compass scope:** read the whole Organization (default), or pick OUs later from the tree in step 6?
 4. **Deploy roles:** which member accounts get one? You pick these in step 6. Also ask whether the management account should get one. The default is no, because deploying into the management account is usually discouraged.
@@ -106,8 +106,8 @@ printf '{"organizationId":"%s"}' "$ORG" \
 jq '{roleName, setupProjectName, status, trust, cfnCommand, templateUrl}' prepare.json
 ```
 
-- Use `"signInMethod":"assume_role","trustedPrincipalArn":"<agent role ARN>"` for a self-hosted agent.
-- If you get `409` with `oidc_not_turned_on`, OIDC is off for this env zero organization. Ask the user to turn it on in env zero **Organization settings**, then run `prepare` again. It is safe to call it more than once.
+- In organization mode, keep `"signInMethod":"oidc"` here, even for a self-hosted agent. An `assume_role` discovery role connects as `unchecked/self_hosted_agent` with no Organization tree, and step 6 then fails with `404 organization_not_discovered`.
+- If you get `409` with `oidc_not_turned_on`, OIDC is off for this env zero organization. Ask the user to turn it on in env zero **Organization settings**, then run `prepare` again. It is safe to call it more than once. In organization mode, if they cannot turn on OIDC, stop: discovery needs it. Single-account mode (Appendix A) skips discovery, so a self-hosted agent can use `assume_role` there.
 - If `cfnCommand` is missing, this env zero stage has no published template. Stop and tell the user.
 
 ### 5b. Show the role before creating it
@@ -128,17 +128,18 @@ After the user says yes:
 jq -r .cfnCommand prepare.json      # show it, check it is a single `aws cloudformation create-stack`
 eval "$(jq -r .cfnCommand prepare.json)"
 printf '{"organizationId":"%s"}' "$ORG" | env0 api "/aws-access-setups/deploy-role-drafts/$DRAFT/launch" --input - >/dev/null
-aws cloudformation wait stack-create-complete --stack-name "$(jq -r .roleName prepare.json)"
+aws cloudformation wait stack-create-complete --region us-east-1 --stack-name "$(jq -r .roleName prepare.json)"
 ```
 
 - If the stack rolls back, read the reason and report it:
 
 ```bash
-aws cloudformation describe-stack-events --stack-name <name> \
+aws cloudformation describe-stack-events --region us-east-1 --stack-name <name> \
   --query "StackEvents[?contains(ResourceStatus,'FAILED')].[LogicalResourceId,ResourceStatusReason]" --output table
 ```
 
 - Common causes are a service control policy (SCP) that blocks IAM changes, a role name that already exists, or missing IAM permissions.
+- If an SCP denies `us-east-1`, stop. env zero cannot put the stack in another region, so the user's AWS admin has to allow CloudFormation and IAM in `us-east-1` for the management account.
 
 ### 5d. Connect the role
 
@@ -159,8 +160,9 @@ DEPLOY_CRED=$(jq -r .credential.id connect.json)
 |---|---|
 | `sign_in_failed` | The trust policy doesn't match what env zero sends. Compare it with `trust` in `prepare.json`. |
 | `sign_in_unavailable`, `organization_read_incomplete` | These are temporary. Wait 30 s and connect again. |
-| `not_management_account`, `organization_read_denied` | The role is in the wrong account. Go back to step 2. |
-| `stacksets_trusted_access_off` | Show the user that `aws cloudformation activate-organizations-access` turns on StackSets trusted access for the whole Organization. Run it only after they say yes, then connect again. |
+| `not_management_account` | The role is in the wrong account. Go back to step 2. |
+| `organization_read_denied` | AWS Organizations returned `AccessDeniedException` to the role. The account may be right: an SCP, a permissions boundary or a changed role policy can block the reads. Have the user check the role's `organizations:Describe*` and `organizations:List*` permissions and any SCPs on the management account, then connect again. |
+| `stacksets_trusted_access_off` | Show the user that `aws cloudformation activate-organizations-access --region us-east-1` turns on StackSets trusted access for the whole Organization. Run it only after they say yes, then connect again. |
 | `oidc_not_turned_on` | Turn on OIDC in env zero Organization settings. |
 
 ## Step 6: Choose the accounts
@@ -174,7 +176,7 @@ Show the user a compact tree: OU → accounts, each account with its name and ID
 
 - Which **accounts** get a deploy role? These become `deployAccountIds` (12-digit IDs).
 - Which **OUs** should Cloud Compass read? Answer "all" or list them. These become `organizationUnitIds` (`ou-…` IDs; `r-…` for the root).
-- Which **env zero projects** should use the deploy credentials? You assign them in step 9. Run `env0 project list -o table`.
+- Which **env zero projects** should use the deploy credentials? You assign them in step 9. Run `env0 project list --organization "$ORG" -o table`. Without the flag, the CLI lists its stored organization's projects, which may not be `$ORG`.
 
 Add `&refresh=true` to read the Organization again if it has changed.
 
@@ -202,6 +204,7 @@ jq '{setupId, projectId, environmentId, status, credentialsToCreate, resourceNam
 - **Why send `organizationUnitIds`:** when it is set, env zero creates the Cloud Compass credential by itself once the apply finishes. For the whole Organization, use the root ID (`r-…`) from step 6.
 - **Name already taken:** a `409` with `field` and `suggestedName` means the project or environment name exists. Ask the user, or retry with `projectName` or `environmentName` set to the suggested name.
 - **Non-default deploy permissions:** add `deployRolePolicyArns` and `deployRolePermissionsBoundaryArn`.
+- **Self-hosted agent:** set `"deploySignInMethod": "assume_role"` and `"deployTrustedPrincipalArn": "<agent role ARN>"`. The deploy roles then trust that ARN, not project assignments. env zero reports `trustMode: static`, so step 9.3 has no trust update to wait for.
 
 ## Step 8: Approve and apply
 
@@ -248,7 +251,28 @@ env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" \
    env0 api -X PUT "/credentials/deployment/<credentialId>/project/<projectId>"
    ```
 
-   Then check `setup.trustSync.status` in the setup response. If it is `waiting_for_approval`, the trust update needs an approval. Show it to the user with the environment link. They can approve it with the button on the environment page, or confirm here and you run `POST /aws-access-setups/$SETUP/approve`. Keep polling until `trustSync.status` is no longer `waiting_for_approval`.
+   If the setup's `trustMode` is `assignments`, each assignment queues an update of the deploy roles' trust. Poll the setup every 15 s and act on `trustSync.status`:
+
+   ```bash
+   env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" | jq '{trustMode, trustSync}'
+   ```
+
+   - **No `trustSync` yet, `pending` or `planning`:** keep polling. The update waits about 30 s after the last assignment, so the first reads often show nothing. If there is still no `trustSync` after 5 min, stop polling: the assignments probably existed already, so there was nothing to change. Tell the user that.
+   - **`waiting_for_approval`:** show the user what the update adds (`addedProjectIdsByAccount`). When `approval.inline` is `false`, also give them the environment link so they can review the full plan first. Approve only through the trust-update endpoint, either with the Approve button env zero shows on the credential in the UI, or after the user says yes here:
+
+     ```bash
+     LOG=$(env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" | jq -re .trustSync.approval.deploymentLogId) \
+       || { echo "no approval is waiting; poll again"; exit 1; }
+     printf '{"deploymentLogId":"%s"}' "$LOG" \
+       | env0 api "/aws-access-setups/$SETUP/trust-sync/approve?organizationId=$ORG" --input - | jq .trustSync.status
+     ```
+
+     Do not use the regular Approve on the environment's deployment, and do not use `POST /aws-access-setups/$SETUP/approve`. env zero cancels a trust update that adds projects when it is approved that way, and rolls the trust back. A `409` with `trust_sync_stale` means the assignments changed after the plan was made: env zero plans again, so keep polling.
+   - **`applying`:** keep polling. `expectedDurationSeconds` gives a rough time.
+   - **`done`:** the deploy roles now trust the assigned projects. If `deployRoleFailures` is not empty, list each account with its `reason`.
+   - **`failed`:** stop polling. Report `failure` and any `deployRoleFailures`, and tell the user that deployments from the new projects cannot assume the deploy roles until this is fixed.
+
+   Do not report the setup as finished while the update is still running: deployments from the new projects cannot assume the deploy roles until it is `done`. With `trustMode: static` there is nothing to wait for.
 
 4. **Report to the user:**
    - what was created in AWS: stack and role names (from `resourceNames`) and the accounts
@@ -275,6 +299,6 @@ Use the same flow with these differences:
 | 5 | `POST /aws-access-setups/deploy-role-drafts`, `…/{id}/prepare`, `…/{id}/launch`, `GET …/{id}`, `POST …/{id}/connect` |
 | 6 | `GET /aws-access-setups/organization` |
 | 7–8 | `POST /aws-access-setups`, `GET /aws-access-setups/{id}`, `POST …/{id}/approve`, `…/{id}/retry`, `…/{id}/cancel` |
-| 9 | `GET /cloud-compass/drafts/{id}`, `POST …/{id}/verify`, `POST /cloud-compass/credentials`, `GET /cloud-compass/credentials/{id}`, `PUT /credentials/deployment/{credentialId}/project/{projectId}` |
+| 9 | `GET /cloud-compass/drafts/{id}`, `POST …/{id}/verify`, `POST /cloud-compass/credentials`, `GET /cloud-compass/credentials/{id}`, `PUT /credentials/deployment/{credentialId}/project/{projectId}`, `POST /aws-access-setups/{id}/trust-sync/approve` |
 
 Reference: https://docs.envzero.com/api-reference (section Configuration → AWS access setups and Cloud Compass).
