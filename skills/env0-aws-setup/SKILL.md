@@ -245,7 +245,13 @@ env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" \
    ```
 
    `syncing` and `scheduled` are both fine. The first sync can take a while.
-3. **Assign deploy credentials to projects.** OIDC deploy roles trust only the projects their credential is assigned to. Show the user the planned account → credential → project pairs. After they say yes, for each pair run:
+3. **Assign deploy credentials to projects.** OIDC deploy roles trust only the projects their credential is assigned to. Show the user the planned account → credential → project pairs. After they say yes, save the setup before the first assignment so you can distinguish an existing failure from a new one:
+
+   ```bash
+   env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" > trust-before-assignments.json
+   ```
+
+   Then, for each pair run:
 
    ```bash
    env0 api -X PUT "/credentials/deployment/<credentialId>/project/<projectId>"
@@ -271,7 +277,7 @@ env0 api "/aws-access-setups/$SETUP?organizationId=$ORG" \
      Do not use the regular Approve on the environment's deployment, and do not use `POST /aws-access-setups/$SETUP/approve`. env zero cancels a trust update that adds projects when it is approved that way, and rolls the trust back. A `409` with `trust_sync_stale` or `trust_sync_not_waiting` means the plan changed after the user saw it: keep polling, and show the new plan for a new confirmation. Never approve a plan the user has not seen.
    - **`applying`:** keep polling. `expectedDurationSeconds` gives a rough time.
    - **`done`:** check that `trustSync.projectIdsByAccount` contains every account → project pair you assigned. If it does not, this `done` belongs to an earlier update: keep polling. Once it does, check `deployRoleFailures` and list each account with its `reason`. Only accounts without a failure trust the new projects.
-   - **`failed`:** if `trustSync.projectIdsByAccount` lacks a pair you assigned, this is an earlier update that failed: keep polling for the new one. Otherwise stop polling. Report `failure` and any `deployRoleFailures`, and tell the user that deployments from the new projects cannot assume the deploy roles until this is fixed.
+   - **`failed`:** compare it with `trustSync` in `trust-before-assignments.json`. Only a failure that was already present before assignment, with the same `deploymentLogId`, `requestedAt` and `updatedAt`, may be ignored while waiting for the queued update. Poll for at most 5 min after assignment; if that failure is still unchanged, stop, report it and say the new trust update could not be verified. For any new failure, or if you have no saved baseline, stop immediately and report `failure` and any `deployRoleFailures`. Missing assigned pairs do not prove a failure is stale: the API can apply removals before additions, so a failed removal phase can omit the new projects. Their trust remains unverified until a successful update includes the assigned pairs.
 
    Do not report the setup as finished while the update is still running: deployments from the new projects cannot assume the deploy roles until it is `done`. With `trustMode: static` there is nothing to wait for.
 
