@@ -45,6 +45,7 @@ Clone this repository and copy the folders under `skills/` into your agent's ski
 | Skill | Useful for |
 | --- | --- |
 | [`cloudquery-cli`](skills/cloudquery-cli/SKILL.md) | Running self-hosted CloudQuery CLI syncs: writing the config, picking tables, syncing into SQLite, Postgres, DuckDB or files, then querying the result. |
+| [`env0-aws-setup`](skills/env0-aws-setup/SKILL.md) | Connecting an AWS Organization or account to env zero through the API: discovery role, deploy and read roles via StackSets, Cloud Compass and cost export, and project credential assignment. |
 
 ## Repository layout
 
